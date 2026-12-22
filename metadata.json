@@ -1,0 +1,6 @@
+{
+  "name": "مجتمع رسبكت للعراقيين",
+  "description": "المنصة الرسمية لمجتمع سيرفر رسبكت للعراقيين في فايف إم — دردشة فورية، فعاليات السيرفر، دليل الأعضاء، وقائمة المؤسسين والمشرفين.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,506 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedInVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedInVerified() && request.auth.token.email == 'sajadcr7ccr7@gmail.com';
+    }
+
+    function hasStaffDoc() {
+      return exists(/databases/$(database)/documents/staffRoles/$(request.auth.uid));
+    }
+
+    function getStaffRoleDoc() {
+      return get(/databases/$(database)/documents/staffRoles/$(request.auth.uid)).data.role;
+    }
+
+    function isPresident() {
+      return isBootstrapAdmin() || (isSignedInVerified() && hasStaffDoc() && getStaffRoleDoc() in ['president', 'founder']);
+    }
+
+    function isViceOrPresident() {
+      return isPresident() || (isSignedInVerified() && hasStaffDoc() && getStaffRoleDoc() == 'vice_president');
+    }
+
+    function isStaff() {
+      return isBootstrapAdmin() || (isSignedInVerified() && hasStaffDoc() && getStaffRoleDoc() in ['president', 'founder', 'vice_president', 'moderator']);
+    }
+
+    function getEffectiveRole() {
+      return isBootstrapAdmin()
+        ? 'president'
+        : (hasStaffDoc() ? getStaffRoleDoc() : 'member');
+    }
+
+    function isNotRestricted() {
+      return isBootstrapAdmin() ||
+        !exists(/databases/$(database)/documents/memberModeration/$(request.auth.uid)) || (
+          get(/databases/$(database)/documents/memberModeration/$(request.auth.uid)).data.isBanned != true && (
+            get(/databases/$(database)/documents/memberModeration/$(request.auth.uid)).data.timeoutUntil == null ||
+            get(/databases/$(database)/documents/memberModeration/$(request.auth.uid)).data.timeoutUntil < request.time
+          )
+        );
+    }
+
+    function isApprovedMember() {
+      return isBootstrapAdmin() ||
+        isStaff() || (
+          exists(/databases/$(database)/documents/members/$(request.auth.uid)) && (
+            !('approvalStatus' in get(/databases/$(database)/documents/members/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/members/$(request.auth.uid)).data.approvalStatus == 'approved'
+          )
+        );
+    }
+
+    function isValidOptionalUrl(val) {
+      return val is string && val.size() <= 500 && (val == '' || val.matches('^https?://.*$'));
+    }
+
+    // Validation Blueprints
+    function isValidMeta(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'seededAt']) &&
+        data.keys().hasOnly(['seeded', 'seededBy', 'seededAt']) &&
+        data.seeded is bool &&
+        data.seededBy is string && data.seededBy.size() >= 1 && data.seededBy.size() <= 128 &&
+        data.seededAt is timestamp;
+    }
+
+    function isValidStaffRole(data) {
+      return data.keys().hasAll(['uid', 'role', 'assignedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'assignedBy', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['president', 'founder', 'vice_president', 'moderator'] &&
+        isValidId(data.assignedBy) &&
+        data.assignedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'characterName', 'citizenId', 'discordTag', 'division', 'bio', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'characterName', 'citizenId', 'discordTag', 'division', 'bio', 'role', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidOptionalUrl(data.photoURL) &&
+        data.characterName is string && data.characterName.size() <= 60 &&
+        data.citizenId is string && data.citizenId.size() <= 24 &&
+        data.discordTag is string && data.discordTag.size() <= 48 &&
+        data.division in ['مواطن', 'شرطة المدينة', 'الإسعاف', 'تعديل سيارات', 'عصابات ومهمات', 'إدارة السيرفر'] &&
+        data.bio is string && data.bio.size() <= 240 &&
+        data.role in ['member', 'moderator', 'vice_president', 'president', 'founder'] &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() <= 254 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberModeration(data) {
+      return data.keys().hasAll(['uid', 'warningsCount', 'lastWarningReason', 'isBanned', 'banReason', 'timeoutUntil', 'timeoutReason', 'updatedBy', 'updatedByName', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'warningsCount', 'lastWarningReason', 'isBanned', 'banReason', 'timeoutUntil', 'timeoutReason', 'updatedBy', 'updatedByName', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.warningsCount is int && data.warningsCount >= 0 && data.warningsCount <= 1000 &&
+        data.lastWarningReason is string && data.lastWarningReason.size() <= 300 &&
+        data.isBanned is bool &&
+        data.banReason is string && data.banReason.size() <= 300 &&
+        (data.timeoutUntil == null || data.timeoutUntil is timestamp) &&
+        data.timeoutReason is string && data.timeoutReason.size() <= 300 &&
+        isValidId(data.updatedBy) && data.updatedBy == request.auth.uid &&
+        data.updatedByName is string && data.updatedByName.size() <= 80 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidModerationLog(data) {
+      return data.keys().hasAll(['targetUid', 'targetName', 'action', 'reason', 'durationMinutes', 'actorUid', 'actorName', 'actorRole', 'createdAt']) &&
+        data.keys().hasOnly(['targetUid', 'targetName', 'action', 'reason', 'durationMinutes', 'actorUid', 'actorName', 'actorRole', 'createdAt']) &&
+        isValidId(data.targetUid) &&
+        data.targetName is string && data.targetName.size() <= 80 &&
+        data.action in ['warn', 'timeout', 'ban', 'unban', 'clear_timeout'] &&
+        data.reason is string && data.reason.size() <= 300 &&
+        data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 100800 &&
+        isValidId(data.actorUid) && data.actorUid == request.auth.uid &&
+        data.actorName is string && data.actorName.size() <= 80 &&
+        data.actorRole in ['moderator', 'vice_president', 'president', 'founder'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAppPage(data) {
+      return data.keys().hasAll(['id', 'title', 'kind', 'content', 'order', 'visible', 'createdBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'kind', 'content', 'order', 'visible', 'createdBy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 40 &&
+        data.kind in ['builtin', 'custom'] &&
+        data.content is string && data.content.size() <= 3000 &&
+        data.order is int && data.order >= 0 && data.order <= 999 &&
+        data.visible is bool &&
+        isValidId(data.createdBy) && data.createdBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBrandingImage(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
+        val.matches('^https?://.*$') ||
+        val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isValidBranding(data) {
+      return data.keys().hasAll(['appName', 'logoUrl', 'bannerUrl', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['appName', 'logoUrl', 'bannerUrl', 'updatedBy', 'updatedAt']) &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
+        isValidBrandingImage(data.logoUrl, 300000) &&
+        isValidBrandingImage(data.bannerUrl, 450000) &&
+        isValidId(data.updatedBy) && data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'body', 'category', 'authorId', 'authorName', 'authorRole', 'pinned', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'body', 'category', 'authorId', 'authorName', 'authorRole', 'pinned', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 1200 &&
+        data.category in ['تحديث', 'تنبيه', 'فعالية', 'عام'] &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorRole in ['moderator', 'vice_president', 'president', 'founder'] &&
+        data.pinned is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['channelId', 'text', 'authorId', 'authorName', 'characterName', 'authorPhoto', 'authorRole', 'createdAt']) &&
+        data.keys().hasOnly(['channelId', 'text', 'authorId', 'authorName', 'characterName', 'authorPhoto', 'authorRole', 'createdAt']) &&
+        data.channelId in ['general', 'rp-scenarios', 'cars-tuning', 'suggestions'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        isValidId(data.authorId) &&
+        data.authorId == request.auth.uid &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.characterName is string && data.characterName.size() <= 60 &&
+        isValidOptionalUrl(data.authorPhoto) &&
+        data.authorRole in ['member', 'moderator', 'vice_president', 'president', 'founder'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidServerEvent(data) {
+      return data.keys().hasAll(['title', 'description', 'category', 'location', 'eventDateText', 'imageKey', 'status', 'organizerId', 'organizerName', 'attendeeCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'description', 'category', 'location', 'eventDateText', 'imageKey', 'status', 'organizerId', 'organizerName', 'attendeeCount', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 1000 &&
+        data.category in ['تجمع سيارات', 'سباقات', 'دوريات وسيناريو', 'تحديات المجتمع'] &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
+        data.eventDateText is string && data.eventDateText.size() >= 2 && data.eventDateText.size() <= 80 &&
+        data.imageKey in ['hero', 'race', 'patrol', 'crest'] &&
+        data.status in ['قادمة', 'جارية الآن', 'مكتملة'] &&
+        isValidId(data.organizerId) &&
+        data.organizerName is string && data.organizerName.size() >= 1 && data.organizerName.size() <= 80 &&
+        data.attendeeCount is int && data.attendeeCount >= 0 && data.attendeeCount <= 5000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendee(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'characterName', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'characterName', 'joinedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.characterName is string && data.characterName.size() <= 60 &&
+        data.joinedAt is timestamp;
+    }
+
+    // 1. Sentinel metadata
+    match /meta/{docId} {
+      allow get: if isSignedInVerified() && isValidId(docId);
+      allow create, update: if isSignedInVerified() &&
+        isValidId(docId) &&
+        isValidMeta(incoming()) &&
+        incoming().seededBy == request.auth.uid &&
+        incoming().seededAt == request.time &&
+        isStaff();
+      allow delete: if false;
+    }
+
+    // 2. Authoritative RBAC Staff Roles
+    match /staffRoles/{userId} {
+      allow get: if isSignedInVerified() && isValidId(userId);
+      allow list: if isSignedInVerified() && existing().role in ['president', 'founder', 'vice_president', 'moderator'];
+      allow create, update: if isSignedInVerified() &&
+        isValidId(userId) &&
+        isValidStaffRole(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time && (
+          isPresident() ||
+          (isViceOrPresident() && incoming().role == 'moderator')
+        );
+      allow delete: if isSignedInVerified() && isValidId(userId) && (
+        isPresident() ||
+        (isViceOrPresident() && existing().role == 'moderator')
+      );
+    }
+
+    // 3. Public Members Directory (Zero PII, Strict Approval Gate)
+    match /members/{userId} {
+      allow get: if isSignedInVerified() && isValidId(userId) && (userId == request.auth.uid || isApprovedMember());
+      allow list: if isSignedInVerified() && isApprovedMember() && existing().role in ['member', 'moderator', 'vice_president', 'president', 'founder'];
+      allow create: if isSignedInVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidMember(incoming()) &&
+        incoming().keys().hasAll(['approvalStatus']) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().role == getEffectiveRole() &&
+        (
+          (isStaff() && incoming().approvalStatus == 'approved') ||
+          (!isStaff() && incoming().approvalStatus == 'pending')
+        );
+      allow update: if isSignedInVerified() &&
+        isValidId(userId) &&
+        isValidMember(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            userId == request.auth.uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'characterName', 'citizenId', 'discordTag', 'division', 'bio', 'updatedAt'])
+          ) || (
+            isStaff() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'updatedAt']) &&
+            incoming().approvalStatus in ['pending', 'approved', 'rejected']
+          ) || (
+            (isPresident() || (isViceOrPresident() && existing().role in ['member', 'moderator'] && incoming().role in ['member', 'moderator'])) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) && (
+              (incoming().role == 'member' && !existsAfter(/databases/$(database)/documents/staffRoles/$(userId))) ||
+              (incoming().role in ['president', 'founder', 'vice_president', 'moderator'] && getAfter(/databases/$(database)/documents/staffRoles/$(userId)).data.role == incoming().role)
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 4. Private PII Collection (Emails strictly isolated)
+    match /memberPrivate/{userId} {
+      allow get: if isSignedInVerified() && isValidId(userId) && (userId == request.auth.uid || isBootstrapAdmin());
+      allow list: if false;
+      allow create: if isSignedInVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidMemberPrivate(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedInVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidMemberPrivate(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 5. Member Moderation (Warnings, Timeout, Ban)
+    match /memberModeration/{userId} {
+      allow get: if isSignedInVerified() && isValidId(userId) && (userId == request.auth.uid || isStaff());
+      allow list: if isSignedInVerified() && isStaff() && existing().warningsCount >= 0;
+      allow create, update: if isSignedInVerified() &&
+        isValidId(userId) &&
+        isValidMemberModeration(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time &&
+        userId != request.auth.uid &&
+        isStaff() && (
+          isPresident() ||
+          !exists(/databases/$(database)/documents/staffRoles/$(userId)) ||
+          !(get(/databases/$(database)/documents/staffRoles/$(userId)).data.role in ['president', 'founder'])
+        );
+      allow delete: if false;
+    }
+
+    // 6. Moderation Audit Logs
+    match /moderationLogs/{logId} {
+      allow get: if isSignedInVerified() && isValidId(logId) && (isStaff() || existing().targetUid == request.auth.uid);
+      allow list: if isSignedInVerified() && existing().action in ['warn', 'timeout', 'ban', 'unban', 'clear_timeout'] && (
+        isStaff() || existing().targetUid == request.auth.uid
+      );
+      allow create: if isSignedInVerified() &&
+        isValidId(logId) &&
+        isValidModerationLog(incoming()) &&
+        incoming().actorRole == getEffectiveRole() &&
+        incoming().createdAt == request.time &&
+        isStaff();
+      allow update, delete: if false;
+    }
+
+    // 7. Dynamic App Pages (Full Control for President, Vice President, and Moderator)
+    match /appPages/{pageId} {
+      allow get: if isSignedInVerified() && isValidId(pageId) && isApprovedMember();
+      allow list: if isSignedInVerified() && isApprovedMember() && existing().kind in ['builtin', 'custom'];
+      allow create, update: if isSignedInVerified() &&
+        isValidId(pageId) &&
+        isValidAppPage(incoming()) &&
+        incoming().id == pageId &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow delete: if isSignedInVerified() && isValidId(pageId) && isStaff();
+    }
+
+    // 7b. Custom App Branding (Logo, Banner, App Name)
+    match /branding/{docId} {
+      allow get: if isSignedInVerified() && isValidId(docId);
+      allow create, update: if isSignedInVerified() &&
+        isValidId(docId) &&
+        isValidBranding(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow delete: if false;
+    }
+
+    // 8. Announcements
+    match /announcements/{announcementId} {
+      allow get: if isSignedInVerified() && isValidId(announcementId) && isApprovedMember();
+      allow list: if isSignedInVerified() && isApprovedMember() && existing().category in ['تحديث', 'تنبيه', 'فعالية', 'عام'];
+      allow create: if isSignedInVerified() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().authorRole == getEffectiveRole() &&
+        isStaff();
+      allow update: if isSignedInVerified() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'pinned', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isSignedInVerified() && isValidId(announcementId) && isStaff();
+    }
+
+    // 9. Real-Time Multi-Channel Chat Messages (Blocked if Pending, Rejected, Banned, or Timed Out)
+    match /chatMessages/{messageId} {
+      allow get: if isSignedInVerified() && isValidId(messageId) && isApprovedMember();
+      allow list: if isSignedInVerified() && isApprovedMember() && existing().channelId in ['general', 'rp-scenarios', 'cars-tuning', 'suggestions'];
+      allow create: if isSignedInVerified() &&
+        isValidId(messageId) &&
+        isValidChatMessage(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().authorRole == getEffectiveRole() &&
+        isApprovedMember() &&
+        isNotRestricted();
+      allow update: if false;
+      allow delete: if isSignedInVerified() &&
+        isValidId(messageId) &&
+        (existing().authorId == request.auth.uid || isStaff());
+    }
+
+    // 10. Community Events
+    match /events/{eventId} {
+      allow get: if isSignedInVerified() && isValidId(eventId) && isApprovedMember();
+      allow list: if isSignedInVerified() && isApprovedMember() && existing().status in ['قادمة', 'جارية الآن', 'مكتملة'];
+      allow create: if isSignedInVerified() &&
+        isValidId(eventId) &&
+        isValidServerEvent(incoming()) &&
+        incoming().organizerId == request.auth.uid &&
+        incoming().attendeeCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isSignedInVerified() &&
+        isValidId(eventId) &&
+        isValidServerEvent(incoming()) &&
+        incoming().organizerId == existing().organizerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isStaff() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'location', 'eventDateText', 'imageKey', 'status', 'updatedAt'])
+          ) || (
+            isApprovedMember() &&
+            isNotRestricted() &&
+            existing().status != 'مكتملة' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['attendeeCount', 'updatedAt']) &&
+            (
+              (
+                incoming().attendeeCount == existing().attendeeCount + 1 &&
+                !exists(/databases/$(database)/documents/events/$(eventId)/attendees/$(request.auth.uid)) &&
+                existsAfter(/databases/$(database)/documents/events/$(eventId)/attendees/$(request.auth.uid))
+              ) || (
+                incoming().attendeeCount == existing().attendeeCount - 1 &&
+                exists(/databases/$(database)/documents/events/$(eventId)/attendees/$(request.auth.uid)) &&
+                !existsAfter(/databases/$(database)/documents/events/$(eventId)/attendees/$(request.auth.uid))
+              )
+            )
+          )
+        );
+      allow delete: if isSignedInVerified() && isValidId(eventId) && isStaff();
+
+      match /attendees/{userId} {
+        allow get: if isSignedInVerified() && isValidId(eventId) && isValidId(userId) &&
+          isApprovedMember() &&
+          exists(/databases/$(database)/documents/events/$(eventId));
+        allow list: if isSignedInVerified() && isApprovedMember() && existing().uid is string &&
+          exists(/databases/$(database)/documents/events/$(eventId));
+        allow create: if isSignedInVerified() &&
+          isValidId(eventId) &&
+          isValidId(userId) &&
+          userId == request.auth.uid &&
+          isApprovedMember() &&
+          isNotRestricted() &&
+          isValidAttendee(incoming()) &&
+          incoming().joinedAt == request.time &&
+          exists(/databases/$(database)/documents/events/$(eventId)) &&
+          get(/databases/$(database)/documents/events/$(eventId)).data.status != 'مكتملة' &&
+          getAfter(/databases/$(database)/documents/events/$(eventId)).data.attendeeCount ==
+            get(/databases/$(database)/documents/events/$(eventId)).data.attendeeCount + 1;
+        allow update: if false;
+        allow delete: if isSignedInVerified() &&
+          isValidId(eventId) &&
+          isValidId(userId) &&
+          userId == request.auth.uid &&
+          isApprovedMember() &&
+          isNotRestricted() &&
+          exists(/databases/$(database)/documents/events/$(eventId)) &&
+          get(/databases/$(database)/documents/events/$(eventId)).data.status != 'مكتملة' &&
+          getAfter(/databases/$(database)/documents/events/$(eventId)).data.attendeeCount ==
+            get(/databases/$(database)/documents/events/$(eventId)).data.attendeeCount - 1;
+      }
+    }
+  }
+}

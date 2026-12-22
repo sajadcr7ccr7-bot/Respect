@@ -1,0 +1,238 @@
+{
+  "entities": {
+    "MetaState": {
+      "title": "MetaState",
+      "description": "Sentinel state document used to guard one-time operations such as initial welcome seeding.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Authoritative RBAC role assignment document for president, vice_president, and moderator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["president", "vice_president", "moderator", "founder"] },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedBy", "updatedAt"]
+    },
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "Public Respect FiveM community member profile without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "characterName": { "type": "string", "maxLength": 60 },
+        "citizenId": { "type": "string", "maxLength": 24 },
+        "discordTag": { "type": "string", "maxLength": 48 },
+        "division": { "type": "string", "enum": ["مواطن", "شرطة المدينة", "الإسعاف", "تعديل سيارات", "عصابات ومهمات", "إدارة السيرفر"] },
+        "bio": { "type": "string", "maxLength": 240 },
+        "role": { "type": "string", "enum": ["member", "moderator", "vice_president", "president", "founder"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "photoURL", "characterName", "citizenId", "discordTag", "division", "bio", "role", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "MemberPrivate": {
+      "title": "MemberPrivate",
+      "description": "Strictly isolated PII document containing a member email address.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "MemberModeration": {
+      "title": "MemberModeration",
+      "description": "Active ban, timeout, and warning status for a community member.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warningsCount": { "type": "number" },
+        "lastWarningReason": { "type": "string", "maxLength": 300 },
+        "isBanned": { "type": "boolean" },
+        "banReason": { "type": "string", "maxLength": 300 },
+        "timeoutUntil": { "type": "string", "format": "date-time" },
+        "timeoutReason": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "warningsCount", "lastWarningReason", "isBanned", "banReason", "timeoutUntil", "timeoutReason", "updatedBy", "updatedByName", "updatedAt"]
+    },
+    "ModerationLog": {
+      "title": "ModerationLog",
+      "description": "Append-only audit log of warnings, timeouts, bans, and unbans.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "enum": ["warn", "timeout", "ban", "unban", "clear_timeout"] },
+        "reason": { "type": "string", "maxLength": 300 },
+        "durationMinutes": { "type": "number" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "actorRole": { "type": "string", "enum": ["moderator", "vice_president", "president", "founder"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "targetName", "action", "reason", "durationMinutes", "actorUid", "actorName", "actorRole", "createdAt"]
+    },
+    "AppPage": {
+      "title": "AppPage",
+      "description": "Configurable built-in or custom community page managed by staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "kind": { "type": "string", "enum": ["builtin", "custom"] },
+        "content": { "type": "string", "maxLength": 3000 },
+        "order": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "kind", "content", "order", "visible", "createdBy", "updatedAt"]
+    },
+    "AppBranding": {
+      "title": "AppBranding",
+      "description": "Custom app name, logo image, and hero banner stored by staff.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "logoUrl": { "type": "string", "maxLength": 300000 },
+        "bannerUrl": { "type": "string", "maxLength": 450000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "logoUrl", "bannerUrl", "updatedBy", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Official Respect FiveM server announcements published by staff.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "category": { "type": "string", "enum": ["تحديث", "تنبيه", "فعالية", "عام"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["moderator", "vice_president", "president", "founder"] },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "authorId", "authorName", "authorRole", "pinned", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time community chat message inside a Respect server channel.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "enum": ["general", "rp-scenarios", "cars-tuning", "suggestions"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "characterName": { "type": "string", "maxLength": 60 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "authorRole": { "type": "string", "enum": ["member", "moderator", "vice_president", "president", "founder"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "text", "authorId", "authorName", "characterName", "authorPhoto", "authorRole", "createdAt"]
+    },
+    "ServerEvent": {
+      "title": "ServerEvent",
+      "description": "Scheduled FiveM roleplay event inside the Respect community.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["تجمع سيارات", "سباقات", "دوريات وسيناريو", "تحديات المجتمع"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "eventDateText": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "imageKey": { "type": "string", "enum": ["hero", "race", "patrol", "crest"] },
+        "status": { "type": "string", "enum": ["قادمة", "جارية الآن", "مكتملة"] },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "attendeeCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "location", "eventDateText", "imageKey", "status", "organizerId", "organizerName", "attendeeCount", "createdAt", "updatedAt"]
+    },
+    "EventAttendee": {
+      "title": "EventAttendee",
+      "description": "Atomic RSVP record for a single member attending a server event.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "characterName": { "type": "string", "maxLength": 60 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "characterName", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/MetaState" },
+      "description": "Sentinel docs for one-time server welcome seeding."
+    },
+    "/staffRoles/{userId}": {
+      "schema": { "$ref": "#/entities/StaffRole" },
+      "description": "Authoritative RBAC lookup mapping UID to president, vice_president, or moderator."
+    },
+    "/members/{userId}": {
+      "schema": { "$ref": "#/entities/MemberProfile" },
+      "description": "Public directory profile of each authenticated Respect player."
+    },
+    "/memberPrivate/{userId}": {
+      "schema": { "$ref": "#/entities/MemberPrivate" },
+      "description": "Private PII isolated collection storing user email addresses."
+    },
+    "/memberModeration/{userId}": {
+      "schema": { "$ref": "#/entities/MemberModeration" },
+      "description": "Active warnings, timeout, and ban state per member."
+    },
+    "/moderationLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ModerationLog" },
+      "description": "History of moderation actions executed by staff."
+    },
+    "/appPages/{pageId}": {
+      "schema": { "$ref": "#/entities/AppPage" },
+      "description": "Dynamic page management for built-in and custom pages."
+    },
+    "/branding/{docId}": {
+      "schema": { "$ref": "#/entities/AppBranding" },
+      "description": "Custom app name, logo, and hero banner configured by staff."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Official Respect community announcements displayed on the home page."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time multi-channel community chat messages."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ServerEvent" },
+      "description": "Scheduled Respect FiveM RP community events."
+    },
+    "/events/{eventId}/attendees/{userId}": {
+      "schema": { "$ref": "#/entities/EventAttendee" },
+      "description": "Scalable subcollection recording RSVPs per event."
+    }
+  }
+}
